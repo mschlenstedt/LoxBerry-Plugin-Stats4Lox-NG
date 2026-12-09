@@ -33,6 +33,7 @@ sub msget_value
 
 	my $msnr = shift;
 	my $block = shift;
+	my $ctype = uc( shift // '' );   # optional: control type from the caller
 	my @response;
 	my %data;
 	
@@ -65,18 +66,18 @@ sub msget_value
 	# We therefore decode directly and report a failure together with the raw
 	# response, instead of silently continuing with mangled data.
 	#
-	# There used to be a retry here: when the parsed value was 0 and the response
-	# carried no output0, the block was queried a second time WITHOUT /all. That
-	# was a workaround for old firmware which answered 0 for an analog block on
-	# /all.
-	#
-	# Removed, because it was measured to be obsolete and harmful at the same time.
-	# On firmware 17.1.6.30, all 24 blocks whose condition could be checked safely
-	# answered identically both ways - not one case where the second query brought
-	# anything the first had not. Meanwhile it fired for 8 of 128 subscribed
-	# statistics, three of them of a writable type: a query without /all writes on
-	# those (issue #143), so a VirtualOutCmd and two Memory blocks were being
-	# written to on every single grabber cycle.
+	# There used to be a retry here, then it was removed as obsolete: on firmware
+	# 17.1.6.30 all 24 blocks that could be checked safely answered /all and the
+	# bare query identically. But the check excluded every writable block, and
+	# those are exactly the ones that need the retry - confirmed in issue #163 on
+	# firmware 17.x: a VAR block (Loxone variable) answers /all with 0.0 while the
+	# bare query returns the real value (95.0). So the retry is back - strictly
+	# limited to the one measured type: VAR. Everything else is left exactly as
+	# it is, because a query without /all WRITES on some types (issue #143) and
+	# nothing else was measured to answer 0 at all. The retry for VAR was paid
+	# for by its author, twice: his own report carried the /all and the bare
+	# answer of a live block, and the bare query was then repeated over a full
+	# day on his installation with no side effect on the value.
 	my $respjson;
 	my $resp_code;
 
@@ -112,6 +113,29 @@ sub msget_value
 	}
 
 	$resp_code = $resp_code + 0; # Convert from string
+
+	# The zero-retry. VAR blocks only (see above): the value has to be strictly
+	# numeric and exactly 0, and there must be no outputs that carry the real
+	# values anyway.
+	if( $ctype eq 'VAR'
+		and $block !~ m{^/jdev/}
+		and !$respjson->{LL}->{output0}
+		and !ref($respjson->{LL}->{output}) ) {
+		my ($v) = parse_loxone_value( $respjson->{LL}->{value} );
+		# Strictly numeric and exactly 0 - a plain == 0 would numify every text
+		# ("TextValue, not Implemented") to 0 with a warning and retry text blocks.
+		if( defined $v and $v =~ /^-?[0-9]+(?:\.[0-9]+)?$/ and $v == 0 ) {
+			print STDERR "Value is 0 on /all - re-querying $block without /all\n" if $DEBUG;
+			my ($retryraw, $retrystatus) = LoxBerry::IO::mshttp_call2(
+				$msnr, "/jdev/sps/io/" . URI::Escape::uri_escape($block) );
+			if( $retryraw and $retrystatus->{code} eq "200"
+				and eval { $respjson = JSON::decode_json( "$retryraw" ); 1 }
+				and defined $respjson->{LL} and $respjson->{LL}->{Code} eq "200" ) {
+				$rawdata = $retryraw;
+				print STDERR "Retry returned: " . substr($retryraw, 0, 200) . "\n" if $DEBUG;
+			}
+		}
+	}
 
 	# Default value
 	#

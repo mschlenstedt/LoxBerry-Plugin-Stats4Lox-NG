@@ -610,7 +610,8 @@ if( $q->{action} eq "updatestat" ) {
 ## lxlquery
 if( $q->{action} eq "lxlquery" ) {
 	require "$lbpbindir/libs/Stats4Lox.pm";
-	my ($code, $data) = Stats4Lox::msget_value( $q->{msno}, $q->{uuid} );
+	# Third parameter is the block type: it gates the zero-retry in msget_value.
+	my ($code, $data) = Stats4Lox::msget_value( $q->{msno}, $q->{uuid}, $q->{type} );
 
 	# What an import would actually write for this block (issue #74).
 	#
