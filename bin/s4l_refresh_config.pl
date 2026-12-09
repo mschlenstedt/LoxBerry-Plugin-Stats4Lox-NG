@@ -296,6 +296,7 @@ sub collect_output_changes
 			msno   => $element->{msno},
 			uuid   => $element->{uuid},
 			name   => $element->{name},
+			type   => $element->{type},
 			keys   => ref($element->{outputkeys})   eq 'ARRAY' ? $element->{outputkeys}   : [],
 			labels => ref($element->{outputlabels}) eq 'ARRAY' ? $element->{outputlabels} : [],
 		};
@@ -306,7 +307,8 @@ sub collect_output_changes
 
 	foreach my $t ( @todo ) {
 
-		my ($code, $resp) = Stats4Lox::msget_value( $t->{msno}, $t->{uuid} );
+		# Third parameter is the block type: it gates the zero-retry in msget_value.
+		my ($code, $resp) = Stats4Lox::msget_value( $t->{msno}, $t->{uuid}, $t->{type} );
 		if( $code ne "200" or ref($resp) ne 'ARRAY' ) {
 			LOGWARN "$me '" . ($t->{name} // '?') . "': Miniserver answered $code - outputs left as they are";
 			next;
