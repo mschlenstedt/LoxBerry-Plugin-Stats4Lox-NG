@@ -214,7 +214,9 @@ for my $results( @{$cfg->{loxone}} ){
 	}
 
 	# Grab data
-	my ($code, $resp) = Stats4Lox::msget_value($results->{msno}, $results->{uuid});
+	# Third parameter is the block type: it gates the zero-retry in msget_value
+	# (a bare query answers 0 for some block types, but WRITES on others).
+	my ($code, $resp) = Stats4Lox::msget_value($results->{msno}, $results->{uuid}, $results->{type});
 	if ( !$resp || $code ne "200" ) {
 
 		if( defined $code and $code eq "404" ) {

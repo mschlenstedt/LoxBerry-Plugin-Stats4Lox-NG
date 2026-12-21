@@ -1522,6 +1522,9 @@ function popupLoxoneDetails( uid, msno ) {
 			action : "lxlquery",  
 			uuid : uid,
 			msno : control.msno,
+			// The block type gates the zero-retry in msget_value: some block types
+			// answer 0 on /all, others must never be queried without /all.
+			type : control.Type,
 	})
 	.done(function(data){
 		console.log("Response from ajax lxlquery", data);
