@@ -760,6 +760,29 @@ sub influx_lineprot
 	my %tags = %{$_[0]};
 	my %fields = %{$_[1]};
 
+	# Everything that goes into the line has to be UTF-8 bytes. Measurement and
+	# tags come out of stats.json as characters that are really UTF-8 bytes
+	# ("Ã¼" for "ü"), the output names from the Miniserver's JSON as proper
+	# characters. Printed on their own both happened to come out right, but as
+	# soon as an output name held a character outside Latin-1 (Loxone renamed AQt
+	# to "ϑt"), the whole line went out as UTF-8 and "Büro - ..." reached InfluxDB
+	# as "BÃ¼ro - ...". So: a string that is UTF-8 bytes in disguise is taken as
+	# those bytes, any other character string is encoded.
+	my $tobytes = sub {
+		my $s = shift;
+		return $s if( !defined $s or !utf8::is_utf8($s) );
+		my $b = $s;
+		if( utf8::downgrade($b, 1) and $b =~ /[\x80-\xff]/ ) {
+			my $t = $b;
+			return $b if( utf8::decode($t) );
+		}
+		utf8::encode($s);
+		return $s;
+	};
+	$measurement = $tobytes->($measurement);
+	%tags   = map { $tobytes->($_) => $tobytes->($tags{$_}) } keys %tags;
+	%fields = map { $tobytes->($_) => $tobytes->($fields{$_}) } keys %fields;
+
 	if (!$timestamp) {$timestamp = ""};
 
 	if (!$measurement) {
@@ -797,6 +820,13 @@ sub influx_lineprot
 		# undefined ones and quote the empty ones.
 		if( !defined $fields{$key} ) {
 			print STDERR "Field '$key' has no value - skipped\n" if $DEBUG;
+			next;
+		}
+		# An output without a name (Miniserver 17.x reports one for the
+		# LoxAIRsensor) gave "=0" - no field key at all, and Telegraf threw away
+		# the whole batch, i.e. the data of every statistic in that cycle.
+		if( !defined $key or $key eq '' ) {
+			print STDERR "Field without a name - skipped\n" if $DEBUG;
 			next;
 		}
 		# A field key must have comma, equals sign and space escaped. Only the
