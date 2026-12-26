@@ -439,6 +439,14 @@ if( ( $mem->{_givenup} // '' ) ne $givenup_key ) {
 	}
 }
 
+# Mark this run in the memory file.
+#
+# LoxBerry::JSON only writes the file when its content has changed. Without this
+# line it keeps its old age while no statistic is due - none configured, all
+# switched off, or only long intervals - and the healthcheck reports a grabber
+# that is not running (issue #160).
+$mem->{_lastrun} = time();
+
 # Output
 LOGOK "Returning lineprot dataset (" . scalar @data . " measures)";
 foreach (@data) {
