@@ -625,7 +625,11 @@ for s4l_pair in "influxdb:influxdb" "telegraf:telegraf" "grafana-server:grafana"
 	# forever. Rebuilding also repairs the InfluxDB drop-in, which lost its
 	# ExecStart override once and made the service fall back to the packaged
 	# start script without anything looking wrong.
-	printf '# Written by Stats4Lox - do not edit, use the switch under Settings\n[Service]\n' > "$s4l_file.s4lnew"
+	#
+	# After=createtmpfs.service: log/plugins is a RAM disk on most devices, and
+	# LoxBerry mounts and fills it in that service. A service that starts earlier
+	# gets no log folder, or one that disappears below the mount.
+	printf '# Written by Stats4Lox - do not edit, use the switch under Settings\n[Unit]\nAfter=createtmpfs.service\n\n[Service]\n' > "$s4l_file.s4lnew"
 	if [ "$s4l_svc" = "influxdb" ]; then
 		printf 'ExecStart=\nExecStart=%s/startinflux.sh\n' "$PBIN" >> "$s4l_file.s4lnew"
 	fi
@@ -657,10 +661,12 @@ for s4l_pair in "influxdb:influxdb" "telegraf:telegraf" "grafana-server:grafana"
 	# for the wiped directory, chown/chmod for the reset ownership - on boot after
 	# createtmpfsfoldersinit has run, and on every manual restart alike. "+" runs
 	# it as root regardless of the unit's User=telegraf, which the chown and the
-	# directory chmod both need.
+	# directory chmod both need. The directory itself has to belong to loxberry:
+	# cron.reboot runs as loxberry and writes its logs there, and LoxBerry does not
+	# change the owner of a folder that already exists (issue #165).
 	if [ "$s4l_svc" = "telegraf" ]; then
-		printf "ExecStartPre=+/bin/sh -c 'mkdir -p %s && chmod 0775 %s && touch %s/telegraf.log && chown telegraf:loxberry %s/telegraf.log && chmod 0664 %s/telegraf.log'\n" \
-			"$PLOG" "$PLOG" "$PLOG" "$PLOG" "$PLOG" >> "$s4l_file.s4lnew"
+		printf "ExecStartPre=+/bin/sh -c 'mkdir -p %s && chown loxberry:loxberry %s && chmod 0775 %s && touch %s/telegraf.log && chown telegraf:loxberry %s/telegraf.log && chmod 0664 %s/telegraf.log'\n" \
+			"$PLOG" "$PLOG" "$PLOG" "$PLOG" "$PLOG" "$PLOG" >> "$s4l_file.s4lnew"
 	fi
 	if [ "$s4l_logon" = "1" ]; then
 		printf 'StandardOutput=append:%s/%s.log\nStandardError=append:%s/%s.log\n' \
