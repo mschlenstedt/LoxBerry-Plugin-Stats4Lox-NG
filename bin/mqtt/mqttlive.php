@@ -45,9 +45,7 @@ $mqtt_subscriptions_changed = false;
 
 $mqtt_connected = false;
 
-if(!file_exists($data_transferfolder) ){
-	mkdir( $data_transferfolder );
-}
+ensureTransferfolder();
 
 // Create record queue and ui data
 $recordqueue = array();
@@ -518,6 +516,7 @@ function process_msg_logic( $input, $subscription_settings ) {
 
 function tasks_1secs() {
 	global $uidata_update;
+	global $uidata_file;
 	global $mqtt_subscriptions_changed;
 	global $filetracker;
 	
@@ -533,7 +532,9 @@ function tasks_1secs() {
 		$mqtt_subscriptions_changed = false;
 	}
 	
-	if( $uidata_update ) {
+	// The file is also written again if it has disappeared (see ensureTransferfolder)
+	clearstatcache();
+	if( $uidata_update or !file_exists( $uidata_file ) ) {
 		writeInfoForUI();
 		$uidata_update = false;
 	}
@@ -665,6 +666,35 @@ function readStatsjson( $stats_json, $mtime ) {
 	}
 }
 
+// The transfer folder is in /dev/shm and can disappear while we are running:
+// systemd-logind deletes everything the user loxberry has there when the last
+// session of loxberry ends (RemoveIPC), which happens during boot. So this is
+// called before every write. Problems are logged once, not every second.
+function ensureTransferfolder() {
+	global $data_transferfolder;
+	static $created_before = false;
+	static $failed = false;
+
+	// PHP would keep reporting a folder that somebody else has deleted
+	clearstatcache();
+	if( !is_dir( $data_transferfolder ) ) {
+		// Another process may create it at the same moment, so check again
+		if( !@mkdir( $data_transferfolder, 0777, true ) and !is_dir( $data_transferfolder ) ) {
+			if( !$failed ) {
+				LOGERR("Could not create transfer folder $data_transferfolder - data is kept in memory");
+			}
+			$failed = true;
+			return false;
+		}
+		if( $created_before ) {
+			LOGWARN("Transfer folder $data_transferfolder was missing and has been created again");
+		}
+	}
+	$created_before = true;
+	$failed = false;
+	return true;
+}
+
 function outputLinequeue() {
 	global $data_transferfile;
 	global $recordqueue;
@@ -687,7 +717,15 @@ function outputLinequeue() {
 		}
 	}
 
-	$outputfh = fopen($data_transferfile, "c+");
+	// The queue is kept, the next run tries it again
+	if( !ensureTransferfolder() ) {
+		return;
+	}
+	$outputfh = @fopen($data_transferfile, "c+");
+	if( !$outputfh ) {
+		LOGERR("Data Transferfile could not be opened. Trying it again in a second. ($data_transferfile)");
+		return;
+	}
 	
 	//Lock File, error if unable to lock
 	if( !flock($outputfh, LOCK_EX | LOCK_NB) ) {
@@ -766,6 +804,9 @@ function writeInfoForUI() {
 	
 	// print_r( $uidata );
 	
+	if( !ensureTransferfolder() ) {
+		return;
+	}
 	file_put_contents( $uidata_file, json_encode($uidata, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_LINE_TERMINATORS |  JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 }
 
