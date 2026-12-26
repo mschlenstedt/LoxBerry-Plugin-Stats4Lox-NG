@@ -1112,6 +1112,11 @@ sub telegrafinternals
 
 sub lockTelegrafSocket {
 	my $socketlockfile = $Globals::stats4lox->{s4ltmp}."/socket_telegraf.lock";
+	# The folder is in /dev/shm and can disappear at any time
+	if( ! -d $Globals::stats4lox->{s4ltmp} ) {
+		require File::Path;
+		File::Path::make_path( $Globals::stats4lox->{s4ltmp} );
+	}
 	open my $fh, '>', $socketlockfile or die "CRITICAL Could not open LOCK file $socketlockfile: $!";
 	print STDERR "Aquiring Telegraf socket LOCK...\n" if $DEBUG;
 	flock $fh, 2;

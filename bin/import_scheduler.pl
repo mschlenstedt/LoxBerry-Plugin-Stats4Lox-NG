@@ -10,6 +10,7 @@ use FindBin qw($Bin);
 use lib "$Bin/libs";
 use Globals;
 use Fcntl ':flock';
+use File::Path qw(make_path);
 
 my $cgi = CGI->new;
 my $q = $cgi->Vars;
@@ -253,6 +254,15 @@ sub getStatusChanges
 	
 sub updateSchedulerStatusfile
 {
+	# The folder is in /dev/shm and can disappear while we are running. The JSON
+	# module only writes to a file that exists, so create both again.
+	if( ! -e $schedulerStatusfile ) {
+		make_path( $Globals::stats4lox->{s4ltmp} ) if( ! -d $Globals::stats4lox->{s4ltmp} );
+		if( open my $fh, '>', $schedulerStatusfile ) {
+			close $fh;
+		}
+	}
+	
 	# Update UI status file
 	$schedstatus->{filelist} = \%filelist;
 	$schedstatus->{states}{scheduled} = \%scheduled;
