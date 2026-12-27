@@ -4,6 +4,7 @@ use strict;
 use LoxBerry::System;
 use LoxBerry::JSON;
 use LoxBerry::Log;
+use Cwd ();
 use FindBin qw($Bin);
 use lib "$Bin/libs";
 use Globals;
@@ -726,10 +727,14 @@ sub influx_movedb {
 
 	# Move database to new location
 	system ("systemctl stop influxdb");
+	# rsync 3.5 run as root refuses paths leading through a link of another user,
+	# and LoxBerry's system/storage/... are such links (issue #164).
+	my $rsyncsource = Cwd::realpath($dbsource) // $dbsource;
+	my $rsynctarget = Cwd::realpath("$dbtarget/influxdb") // "$dbtarget/influxdb";
 	if ($noperms) {
-		system ("rsync -av --no-owner --no-group --no-perms $dbsource/* $dbtarget/influxdb/ >> $logfile 2>&1");
+		system ("rsync -av --no-owner --no-group --no-perms $rsyncsource/* $rsynctarget/ >> $logfile 2>&1");
 	} else {
-		system ("rsync -av $dbsource/* $dbtarget/influxdb/ >> $logfile 2>&1");
+		system ("rsync -av $rsyncsource/* $rsynctarget/ >> $logfile 2>&1");
 	}
 	if ($? > 0) {
 		LOGERR "Copying database failed.";
