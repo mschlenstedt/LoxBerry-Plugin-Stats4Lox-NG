@@ -282,6 +282,23 @@ sub unpack_archive
 	return ( 1, "unknown archive format" );
 }
 
+# Which shard archives of a portable export cannot be read to the end?
+#
+# When influxd fails to read a database file during the export, it has already
+# sent the tar header and then just closes the connection. The client takes that
+# for the end of the data and exits with 0, leaving an archive that names the
+# file but does not hold it (issue #158).
+sub broken_shards
+{
+	my ($dir) = @_;
+	my @bad;
+	foreach my $shard ( glob( quotemeta($dir) . "/*.tar.gz" ) ) {
+		my ($rc) = run( "tar -tzf " . quotemeta($shard) . " >/dev/null" );
+		push @bad, basename($shard) if( $rc != 0 );
+	}
+	return @bad;
+}
+
 sub influx_cli
 {
 	my ($sql, $db) = @_;
@@ -406,6 +423,14 @@ sub cmd_create
 	if( $rc != 0 ) {
 		LOGE "influxd backup failed: $out";
 		remove_tree($work);
+		exit 1;
+	}
+	my @bad = broken_shards( "$work/influxdb" );
+	if( @bad ) {
+		LOGE "influxd reported success, but the export is incomplete. Unreadable: " . join( ", ", @bad )
+		     . ". InfluxDB could not read its own files, see its messages. No backup was created.";
+		remove_tree($work);
+		status( running => 0, step => 'done', message => 'The database export is incomplete, no backup was created', errors => 1 );
 		exit 1;
 	}
 	LOGO "Database backed up (" . human( dirsize("$work/influxdb") ) . ")";
@@ -709,6 +734,21 @@ sub cmd_restore
 	status( running => 1, step => 'unpacking', message => 'Unpacking the archive' );
 	my ($rc, $out) = unpack_archive( $file, $work );
 	if( $rc != 0 ) { LOGE "Could not unpack the archive: $out"; remove_tree($work); restart_services(); exit 1 }
+
+	# Before anything is overwritten: the existing database must not be deleted
+	# for an archive that cannot replace it. Older versions created such archives
+	# without noticing (issue #158).
+	my @bad = broken_shards( "$work/influxdb" );
+	if( @bad ) {
+		LOGE "The archive holds an incomplete database. Unreadable: " . join( ", ", @bad );
+		if( $state eq 'data' ) {
+			LOGE "Nothing was restored, your existing database is untouched.";
+			remove_tree($work);
+			restart_services();
+			status( running => 0, step => 'done', message => 'The archive is incomplete, nothing was restored', errors => 1 );
+			exit 1;
+		}
+	}
 
 	# --- configuration ---------------------------------------------------
 	status( running => 1, step => 'config', message => 'Restoring the configuration' );
