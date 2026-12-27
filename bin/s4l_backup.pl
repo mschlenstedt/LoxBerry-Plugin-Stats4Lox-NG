@@ -34,6 +34,7 @@ use LoxBerry::Log;
 use Getopt::Long;
 use File::Path qw(make_path remove_tree);
 use File::Basename;
+use Cwd ();
 use POSIX qw(strftime);
 use JSON;
 use FindBin qw($Bin);
@@ -358,7 +359,12 @@ sub cmd_create
 	if( ! -d $target ) { LOGE "Target directory $target does not exist"; exit 1 }
 
 	my $stamp = strftime( "%Y%m%d_%H%M%S", localtime );
-	my $work  = "$target/.s4lbackup_$$";
+	# LoxBerry offers network shares and USB drives below system/storage, and that
+	# path leads through a link owned by loxberry. rsync 3.5 - which Debian 12 and
+	# 13 also received as a security update - run as root refuses to follow a link
+	# of another user (issue #164). So it gets the real path. Its option
+	# --insecure-links is no way out, older versions do not know it.
+	my $work  = ( Cwd::realpath($target) // $target ) . "/.s4lbackup_$$";
 	my $archive = "$target/stats4lox_$stamp" . archive_ext($compression);
 
 	status( running => 1, step => 'preparing', message => 'Preparing backup' );
