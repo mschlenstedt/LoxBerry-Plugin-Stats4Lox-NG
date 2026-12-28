@@ -99,6 +99,19 @@ my $mem = $jsonobjcfg->open(filename => $memfile, writeonclose => 1);
 # is unset it is 43 seconds, exactly as before.
 my ( undef, $max_runtime ) = Globals::loxone_timeouts();
 
+# When a statistic is due.
+#
+# Counted from the start of the run, not from the moment its turn comes: that
+# moment moves with the answers of the Miniserver, and a statistic reached a
+# second earlier than in the last run was skipped for a whole cycle (issue #156).
+# The start moves a little as well, so half a cycle of tolerance is allowed.
+my $cycle = Globals::loxone_min_interval();
+sub is_due
+{
+	my ($nextrun) = @_;
+	return ( !defined $nextrun or $nextrun - $starttime < $cycle / 2 ) ? 1 : 0;
+}
+
 # Temporary assign 'nextrun' time to measures
 for my $results( @{$cfg->{loxone}} ){
 	my $tag = $results->{measurementname};
@@ -186,10 +199,9 @@ for my $results( @{$cfg->{loxone}} ){
 	}
 
 	my $tag = $results->{measurementname};
-	my $now = time();
 	# Checking if interval is reached
 	if ($mem->{$tag}) {
-		if ( defined $mem->{$tag}->{nextrun} and $now < $mem->{$tag}->{nextrun} ) {
+		if ( !is_due($mem->{$tag}->{nextrun}) ) {
 			LOGINF "$results->{name} -> Interval not reached - skipping this time";
 			next;
 		}
@@ -209,7 +221,7 @@ for my $results( @{$cfg->{loxone}} ){
 	if( $msfailed{ $results->{msno} } ) {
 		LOGINF "$results->{name} -> Miniserver $results->{msno} already failed in this cycle - skipping without a request";
 		my $retry = ( $results->{interval} && $results->{interval} < 60 ) ? $results->{interval} : 60;
-		$mem->{$tag}->{nextrun} = $now + $retry;
+		$mem->{$tag}->{nextrun} = $starttime + $retry;
 		next;
 	}
 
@@ -222,7 +234,7 @@ for my $results( @{$cfg->{loxone}} ){
 			# statistic that was deleted in Loxone Config but is still in
 			# stats.json. Retrying that every minute would only fill the log,
 			# so it waits for its regular slot.
-			$mem->{$tag}->{nextrun} = $now + $results->{interval};
+			$mem->{$tag}->{nextrun} = $starttime + $results->{interval};
 			my $st = note_error( $results, '404' );
 			LOGERR "$results->{name} -> gone from the Miniserver ($st->{count}. time)"
 			       . ( $st->{count} >= MAX_ERRORS
@@ -237,13 +249,13 @@ for my $results( @{$cfg->{loxone}} ){
 			LOGERR "$results->{name} -> Could not grab data from Miniserver $results->{msno}: HTTP $code";
 			$msfailed{ $results->{msno} } = 1;
 			my $retry = ( $results->{interval} && $results->{interval} < 60 ) ? $results->{interval} : 60;
-			$mem->{$tag}->{nextrun} = $now + $retry;
+			$mem->{$tag}->{nextrun} = $starttime + $retry;
 		}
 		next;
 	}
 
 	# Only a successful grab moves this block on to its next regular slot
-	$mem->{$tag}->{nextrun} = $now + $results->{interval};
+	$mem->{$tag}->{nextrun} = $starttime + $results->{interval};
 
 	# It works again - the status goes away. This is the only place a status can
 	# clear itself for a timeout; a 404 additionally clears when the block turns
@@ -315,7 +327,6 @@ for my $results( @{$cfg->{loxone}} ){
 
 		# Of those, the ones whose interval had already elapsed are the ones
 		# actually losing a measurement now. The others were not due anyway.
-		my $tnow = time();
 		# Entries that have been given up on are not due for anything - they
 		# would not have been fetched in this cycle either. Counting them here
 		# would also overwrite their 404 with a 'limit' and restart the counter.
@@ -323,8 +334,7 @@ for my $results( @{$cfg->{loxone}} ){
 			     is_enabled($_->{active})
 			 and $_->{uuid} and $_->{msno} and $_->{measurementname}
 			 and !give_up($_)
-			 and ( !defined $mem->{ $_->{measurementname} }->{nextrun}
-			       or $tnow >= $mem->{ $_->{measurementname} }->{nextrun} )
+			 and is_due( $mem->{ $_->{measurementname} }->{nextrun} )
 		} @remaining;
 
 		# Those that lose a measurement now get it recorded. They are the ones
