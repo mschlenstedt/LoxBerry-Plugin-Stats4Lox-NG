@@ -553,7 +553,10 @@ function backupNow() {
 	$.ajax( { url: 'ajax.cgi', type: 'POST', data: { action: 'backup_create' } } )
 	.fail( function( data ) {
 		console.log( "backup_create failed", data );
-		finishProgress( false, "<TMPL_VAR BACKUP.HINT_BACKUP_FAIL>" );
+		// The script was not started, so there is no logfile - show the reason.
+		finishProgress( false, data.responseJSON && data.responseJSON.error
+			? esc( data.responseJSON.error ) : "<TMPL_VAR BACKUP.HINT_BACKUP_FAIL>" );
+		$('#progress_link').html("&nbsp;");
 	} )
 	.done( function() {
 		startPolling( "<TMPL_VAR BACKUP.HINT_BACKUP_DONE>", "<TMPL_VAR BACKUP.HINT_BACKUP_FAIL>" );
