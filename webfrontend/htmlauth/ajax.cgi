@@ -1728,6 +1728,19 @@ sub s4l_backup_status_reset
 	return;
 }
 
+# The script ends early on most errors without a final status, and it does not
+# run at all if sudo refuses it. The page would then wait forever.
+sub s4l_backup_run
+{
+	my ($args) = @_;
+	return if( system( s4l_backup_bin() . " $args" ) == 0 );
+	if( open( my $fh, '>', $Globals::stats4lox->{s4ltmp} . "/backup-status.json" ) ) {
+		print {$fh} '{"running":0,"step":"done","message":"","errors":1,"time":' . time() . '}';
+		close $fh;
+	}
+	return;
+}
+
 ## backup_list
 if( $q->{action} eq "backup_list" ) {
 	my $dir = $Globals::backup->{storagepath};
@@ -1763,7 +1776,7 @@ if( $q->{action} eq "backup_status" ) {
 if( $q->{action} eq "backup_create" ) {
 	my $dir = $Globals::backup->{storagepath};
 	if( !$dir or ! -d $dir ) {
-		$error = "No storage location configured";
+		$error = $dir ? "The storage location $dir does not exist" : "No storage location configured";
 	}
 	else {
 		# The backup takes minutes - the browser must not wait for it. The
@@ -1777,7 +1790,7 @@ if( $q->{action} eq "backup_create" ) {
 			open STDIN,  "< /dev/null";
 			open STDOUT, "> /dev/null";
 			open STDERR, "> /dev/null";
-			system( s4l_backup_bin() . " create --scheduled" );
+			s4l_backup_run( "create --scheduled" );
 			exit 0;
 		}
 		else {
@@ -1806,7 +1819,7 @@ if( $q->{action} eq "backup_restore" ) {
 			open STDIN,  "< /dev/null";
 			open STDOUT, "> /dev/null";
 			open STDERR, "> /dev/null";
-			system( s4l_backup_bin() . " restore --file " . quotemeta($f) . $dbopt . $forceopt );
+			s4l_backup_run( "restore --file " . quotemeta($f) . $dbopt . $forceopt );
 			exit 0;
 		}
 		else {

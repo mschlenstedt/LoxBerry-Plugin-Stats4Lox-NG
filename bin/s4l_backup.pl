@@ -366,13 +366,21 @@ sub cmd_create
 
 	make_path( "$work/config", "$work/data", "$work/influxdb" );
 
+	# FAT32 and exFAT know no owners. rsync -a then copies everything, but ends
+	# with an error. The restore sets the owners again anyway.
+	my $rsync = "rsync -a";
+	if( !chown( scalar getpwnam('influxdb'), scalar getgrnam('loxberry'), "$work/config" ) ) {
+		$rsync .= " --no-owner --no-group";
+		LOGW "The storage location does not support file owners, they are not part of this backup";
+	}
+
 	# --- configuration -------------------------------------------------
 	# Everything except systemd/, which describes this host and not the
 	# installation. provisioning/ is in here and matters: it holds the Grafana
 	# dashboards generated from stats.json, and they are only rebuilt when a
 	# statistic is saved again.
 	status( running => 1, step => 'config', message => 'Backing up the configuration' );
-	my ($rc, $out) = run( "rsync -a --exclude 'systemd/' "
+	my ($rc, $out) = run( "$rsync --exclude 'systemd/' "
 	                      . quotemeta($LoxBerry::System::lbpconfigdir) . "/ "
 	                      . quotemeta("$work/config") . "/" );
 	if( $rc != 0 ) { LOGE "Could not copy the configuration: $out"; remove_tree($work); exit 1 }
@@ -387,7 +395,7 @@ sub cmd_create
 		# directories - tmp holds parquet exports of the migration, csv/png/
 		# file-collections are render and export output. None of that belongs in
 		# a backup.
-		run( "rsync -a --exclude '*.before-stats4lox' --exclude 'tmp/' --exclude 'csv/'"
+		run( "$rsync --exclude '*.before-stats4lox' --exclude 'tmp/' --exclude 'csv/'"
 		     . " --exclude 'png/' --exclude 'pdf/' --exclude 'file-collections/'"
 		     . " --exclude 'unified-search/' "
 		     . quotemeta($src) . " " . quotemeta("$work/data") . "/" );
@@ -872,6 +880,9 @@ sub fix_config_permissions
 {
 	my $c = $LoxBerry::System::lbpconfigdir;
 	run( "chown -R loxberry:loxberry " . quotemeta($c) );
+	# An archive made on FAT32 or exFAT holds every file with mode 0777
+	run( "chmod -R o-w " . quotemeta($c) );
+	run( "chmod 640 " . quotemeta("$c/cred.json") ) if( -e "$c/cred.json" );
 
 	if( -d "$c/influxdb" ) {
 		run( "chown -R influxdb:loxberry " . quotemeta("$c/influxdb") );
