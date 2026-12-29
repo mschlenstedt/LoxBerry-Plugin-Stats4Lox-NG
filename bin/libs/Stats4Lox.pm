@@ -30,6 +30,7 @@ sub msget_value
 {
 	require LWP::UserAgent;
 	require Encode;
+	require Scalar::Util;
 
 	my $msnr = shift;
 	my $block = shift;
@@ -135,6 +136,27 @@ sub msget_value
 	}
 	else {
 		my ($defvalue, $defunit) = parse_loxone_value( $respjson->{LL}->{value} );
+
+		# Actuators (TreeAactor, ModbusAActor, ...) answer /all with 0 on
+		# firmware 17.3 - "0%" for every valve, "0.0" for a Modbus
+		# setpoint of 21.4 - while /state returns the real value. The removed
+		# retry used to cover this, but queried WITHOUT a suffix, which writes on
+		# some types (issue #143). /state only reads, so a block that answers 0
+		# and has no further outputs is asked once more there.
+		if( $block !~ m/^\/jdev\// and !$respjson->{LL}->{output0}
+		    and Scalar::Util::looks_like_number($defvalue) and $defvalue == 0 ) {
+			my ($staw, $stst) = LoxBerry::IO::mshttp_call2($msnr, "/jdev/sps/io/" . URI::Escape::uri_escape($block) . '/state');
+			my $stjson;
+			if( $stst->{code} eq "200" and eval { $stjson = JSON::decode_json( "$staw" ); 1 }
+			    and ($stjson->{LL}->{Code} // '') eq "200" ) {
+				my ($stvalue, $stunit) = parse_loxone_value( $stjson->{LL}->{value} );
+				if( Scalar::Util::looks_like_number($stvalue) ) {
+					print STDERR "$block: /all answered 0, /state $stvalue\n" if( $DEBUG and $stvalue != 0 );
+					$defvalue = $stvalue + 0;
+					$defunit = $stunit if( defined $stunit );
+				}
+			}
+		}
 		$data{Value} = $defvalue;
 		$data{Name} = "Default";
 		$data{Key} = "Default";
