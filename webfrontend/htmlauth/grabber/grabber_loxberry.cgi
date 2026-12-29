@@ -48,17 +48,23 @@ my $jsonobjmem = LoxBerry::JSON->new();
 my $memfile = $Globals::loxberry_memfile;
 my $mem = $jsonobjmem->open(filename => $memfile, writeonclose => 1);
 
+# A LoxBerry is due if its time is less than half a minute away.
+# Telegraf asks every minute, and nextrun counts from the start of the run: the
+# moment a LoxBerry has its turn moves with the answers of the ones before it.
+# Counted from there, five minutes became six whenever it was a second earlier.
+my $starttime = time();
+my $tolerance = 30;
+
 my @data;
 foreach my $h ( @hosts ) {
 	my $addr = $h->{address};
 	LOGINF "Grabbing LoxBerry " . $addr;
 
-	my $now = time();
-	if( $mem->{$addr} and $now < ( $mem->{$addr}->{nextrun} // 0 ) ) {
+	if( $mem->{$addr} and ( $mem->{$addr}->{nextrun} // 0 ) - $starttime >= $tolerance ) {
 		LOGINF "  Interval not reached - skipping this time";
 		next;
 	}
-	$mem->{$addr}->{nextrun} = $now + $interval;
+	$mem->{$addr}->{nextrun} = $starttime + $interval;
 
 	my ($values, $err, $hostname) = Stats4Lox::linfo_metric_values( $h->{url}, \@metrics );
 

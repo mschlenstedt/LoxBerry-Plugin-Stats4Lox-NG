@@ -65,20 +65,26 @@ if ( ! %miniservers ) {
 	exit 0;
 }
 
+# A Miniserver is due if its time is less than half a minute away.
+# Telegraf asks every minute, and nextrun counts from the start of the run: the
+# moment a Miniserver has its turn moves with the answers of the ones before it.
+# Counted from there, five minutes became six whenever it was a second earlier.
+my $starttime = time();
+my $tolerance = 30;
+
 # Loop through Miniservers
 my @data;
 foreach my $msno (sort keys %miniservers) {
 	LOGINF "Grabbing Miniserver " . $msno;
-	my $now = time();
 	# Checking if interval is reached
 	if ($mem->{$msno}) {
-		if ( $now < $mem->{$msno}->{nextrun} ) {
+		if ( $mem->{$msno}->{nextrun} - $starttime >= $tolerance ) {
 			LOGINF "  Interval not reached - skipping this time";
 			next;
 		}
 	}
 	# Save epoche for next run/poll
-	$mem->{$msno}->{nextrun} = $now + $interval;
+	$mem->{$msno}->{nextrun} = $starttime + $interval;
 	
 	# Collect data
 	my %tags = ();
