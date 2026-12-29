@@ -156,6 +156,11 @@ sub msget_value
 					$defunit = $stunit if( defined $stunit );
 				}
 			}
+			elsif( $stst->{code} =~ /^5/ ) {
+				# Nobody knows whether the 0 is real: leave this value out
+				# instead of recording a wrong one.
+				$defvalue = undef;
+			}
 		}
 		$data{Value} = $defvalue;
 		$data{Name} = "Default";
